@@ -1,0 +1,234 @@
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+import yfinance as yf
+
+print("="*70)
+print(" 📈 SIMULADOR QUANTITATIVO DE INVESTIMENTOS E CARTEIRAS 📈 ")
+print("="*70)
+
+dicionario_bancos = {
+    "itau": "ITUB4.SA", "banco itau": "ITUB4.SA",
+    "bradesco": "BBDC4.SA", "banco bradesco": "BBDC4.SA",
+    "banco do brasil": "BBAS3.SA", "bb": "BBAS3.SA",
+    "santander": "SANB11.SA", "banco santander": "SANB11.SA",
+    "nubank": "NU", "nu": "NU",
+    "inter": "INBR32.SA", "banco inter": "INBR32.SA",
+    "btg": "BPAC11.SA", "btg pactual": "BPAC11.SA",
+    "pan": "BPAN4.SA", "banco pan": "BPAN4.SA",
+    "caixa": "CXSE3.SA"
+}
+
+while True:
+    print("\n➔ Digite os NOMES dos ativos que deseja analisar separados por VÍRGULA.")
+    entrada = input("Quais ativos deseja analisar? (Ou digite 'Sair'): ")
+
+    if entrada.lower().strip() == "sair" or entrada.strip() == "":
+        print("Encerrando o simulador... Até logo!")
+        break
+
+    ativos_para_baixar = []
+
+    for item in entrada.split(","):
+        banco_limpo = item.lower().strip()
+        banco_limpo = banco_limpo.replace("á", "a").replace("ã", "a").replace("â", "a")
+        banco_limpo = banco_limpo.replace("é", "e").replace("ê", "e")
+        banco_limpo = banco_limpo.replace("í", "i").replace("ó", "o").replace("õ", "o").replace("ô", "o")
+        banco_limpo = banco_limpo.replace("ú", "u").replace("ç", "c")
+
+        if banco_limpo in dicionario_bancos:
+            ativos_para_baixar.append(dicionario_bancos[banco_limpo])
+        else:
+            ativos_para_baixar.append(item.strip().upper())
+
+    print(f"\n⏳ Baixando dados na bolsa para {len(ativos_para_baixar)} ativo(s)... Aguarde.")
+
+    dados = yf.download(ativos_para_baixar, start="2023-01-01", end="2026-01-01", progress=False, auto_adjust=False)['Close']
+    dados = dados.dropna()
+
+    if dados.empty:
+        print("⚠️ Erro: Nenhum dado encontrado. Tente novamente.")
+        continue
+
+    # The line below was causing an AttributeError because 'dados' is already a DataFrame.
+    # if len(ativos_para_baixar) == 1:
+    #     dados = dados.to_frame(ativos_para_baixar)
+
+    capital_inicial = 10000.00
+    num_ativos = len(ativos_para_baixar)
+    pesos = np.array([1.0 / num_ativos] * num_ativos)
+
+    retornos = dados.pct_change().dropna()
+    retorno_carteira = retornos.dot(pesos)
+
+    valores = [capital_inicial]
+    for r in retorno_carteira:
+        novo_valor = valores[-1] * (1 + r)
+        valores.append(novo_valor)
+
+    # Salvar a série da carteira no Pandas para cálculos ágeis de fatiamento
+    serie_carteira = pd.Series(valores, index=dados.index)
+
+    # =========================================================
+    # 📊 RESUMO TEXTUAL GLOBAL (Apenas para visão inicial)
+    # =========================================================
+    print("\n" + "="*50)
+    print(" 📊 RESUMO GERAL DE DESEMPENHO (2023-2025) 📊 ")
+    print("="*50)
+    for ativo in ativos_para_baixar:
+        p_ini = dados[ativo].iloc[ 0 ]
+        p_fin = dados[ativo].iloc[-1]
+        lucro_percentual = ((p_fin / p_ini) - 1) * 100
+        risco_volatilidade = retornos[ativo].std() * np.sqrt(252) * 100
+        # Travas para não exibir NaN
+        if np.isnan(risco_volatilidade): risco_volatilidade = 0.0
+
+        print(f"🔸 {ativo}: Lucro: {lucro_percentual:.2f}% | Risco: {risco_volatilidade:.2f}%")
+
+    if num_ativos > 1:
+        lucro_c = ((valores[-1] / capital_inicial) - 1) * 100
+        risco_c = retorno_carteira.std() * np.sqrt(252) * 100
+        if np.isnan(risco_c): risco_c = 0.0
+        print("-" * 50)
+        print(f"🏆 CARTEIRA TOTAL: Lucro: {lucro_c:.2f}% | Risco: {risco_c:.2f}%")
+    print("="*50)
+    print("Gerando Gráfico Interativo com Métricas Dinâmicas no Mouse...\n")
+
+    # =========================================================
+    # MOTOR INTELIGENTE: PREPARANDO MÉTRICAS DINÂMICAS
+    # =========================================================
+    def get_slice(label):
+        # Filtra os dados matematicamente para o período escolhido
+        if label in ["🗓️ Todos os Anos", "🔎 Período Completo"]: return dados
+        elif label == "📅 Apenas 2023": return dados.loc['2023-01-01':'2023-12-31']
+        elif label == "📅 Apenas 2024": return dados.loc['2024-01-01':'2024-12-31']
+        elif label == "📅 Apenas 2025": return dados.loc['2025-01-01':'2025-12-31']
+        elif label == "📊 Múltiplos: 23 e 24": return dados.loc['2023-01-01':'2024-12-31']
+        elif label == "📊 Múltiplos: 24 e 25": return dados.loc['2024-01-01':'2025-12-31']
+        elif label == "📊 Múltiplos: 23 e 25":
+            return pd.concat([dados.loc['2023-01-01':'2023-12-31'], dados.loc['2025-01-01':'2025-12-31']])
+        elif label == "1º Semestre 2023": return dados.loc['2023-01-01':'2023-06-30']
+        elif label == "2º Semestre 2023": return dados.loc['2023-07-01':'2023-12-31']
+        elif label == "1º Semestre 2024": return dados.loc['2024-01-01':'2024-06-30']
+        elif label == "2º Semestre 2024": return dados.loc['2024-07-01':'2024-12-31']
+        elif label == "1º Semestre 2025": return dados.loc['2025-01-01':'2025-06-30']
+        elif label == "2º Semestre 2025": return dados.loc['2025-07-01':'2025-12-31']
+        return dados
+
+    def create_button_args(label, start_date, end_date, rangebreaks=[]):
+        # 1. Pega os dados filtrados exatos do período
+        df_slice = get_slice(label)
+        new_customdata_list = []
+        full_length = len(dados)
+
+        # 2. Recalcula todas as estatísticas apenas para esse recorte sem dar erro NaN
+        for ativo in ativos_para_baixar:
+            if df_slice.empty or len(df_slice) < 2:
+                lucro, risco, max_v, min_v = 0.0, 0.0, 0.0, 0.0
+            else:
+                serie = df_slice[ativo]
+                p_ini = serie.iloc[ 0 ]
+                p_fin = serie.iloc[-1]
+                lucro = ((p_fin / p_ini) - 1) * 100 if p_ini != 0 else 0.0
+                ret_slice = serie.pct_change().dropna()
+                risco = ret_slice.std() * np.sqrt(252) * 100
+                max_v = serie.max()
+                min_v = serie.min()
+                # Travas de segurança para evitar o "Lucro: NaN"
+                if np.isnan(risco): risco = 0.0
+                if np.isnan(max_v): max_v = 0.0
+                if np.isnan(min_v): min_v = 0.0
+
+            cd = np.stack(([lucro]*full_length, [risco]*full_length, [max_v]*full_length, [min_v]*full_length), axis=-1)
+            new_customdata_list.append(cd)
+
+        # Faz o mesmo para a linha da Carteira
+        if num_ativos > 1:
+            if df_slice.empty or len(df_slice) < 2:
+                lucro, risco, max_v, min_v = 0.0, 0.0, 0.0, 0.0
+            else:
+                serie_c_slice = serie_carteira.loc[df_slice.index]
+                p_ini = serie_c_slice.iloc[ 0 ]
+                p_fin = serie_c_slice.iloc[-1]
+                lucro = ((p_fin / p_ini) - 1) * 100 if p_ini != 0 else 0.0
+                ret_c_slice = serie_c_slice.pct_change().dropna()
+                risco = ret_c_slice.std() * np.sqrt(252) * 100
+                max_v = serie_c_slice.max()
+                min_v = serie_c_slice.min()
+                if np.isnan(risco): risco = 0.0
+                if np.isnan(max_v): max_v = 0.0
+                if np.isnan(min_v): min_v = 0.0
+
+            cd_c = np.stack(([lucro]*full_length, [risco]*full_length, [max_v]*full_length, [min_v]*full_length), axis=-1)
+            new_customdata_list.append(cd_c)
+
+        # 3. Empacota o zoom visual (layout) + recálculo matemático (customdata)
+        x_range = [start_date, end_date] if start_date else None
+        layout_update = {"xaxis.rangebreaks": rangebreaks}
+        if x_range: layout_update["xaxis.range"] = x_range
+        else: layout_update["xaxis.autorange"] = True
+
+        return [{"customdata": new_customdata_list}, layout_update]
+
+    # Gera os dados iniciais para quando o gráfico abrir pela primeira vez
+    initial_args = create_button_args("🗓️ Todos os Anos", None, None, [])
+    initial_customdata = initial_args[0]["customdata"]
+
+    # =========================================================
+    # CONSTRUÇÃO DO GRÁFICO INTERATIVO (PLOTLY)
+    # =========================================================
+    fig = go.Figure()
+
+    for idx, ativo in enumerate(ativos_para_baixar):
+        linha_banco = dados[ativo] / dados[ativo].iloc[ 0 ] * capital_inicial
+        fig.add_trace(go.Scatter(
+            x=dados.index, y=linha_banco, mode='lines', name=ativo,
+            customdata=initial_customdata[idx],
+            hovertemplate="R$ %{y:.2f}<br>🔹 Lucro: %{customdata:.2f}% | Risco: %{customdata[1]:.2f}%<br>🔹 Máx: R$ %{customdata[2]:.2f} | Mín: R$ %{customdata[3]:.2f}"
+        ))
+
+    if num_ativos > 1:
+        fig.add_trace(go.Scatter(
+            x=dados.index, y=valores, mode='lines', name='Carteira Total', line=dict(width=4, color='white'),
+            customdata=initial_customdata[-1],
+            hovertemplate="R$ %{y:.2f}<br>⭐ Lucro: %{customdata:.2f}% | Risco: %{customdata[1]:.2f}%<br>⭐ Máx: R$ %{customdata[2]:.2f} | Mín: R$ %{customdata[3]:.2f}"
+        ))
+
+    fig.update_layout(
+        title={'text': 'Simulação Quantitativa de Investimentos', 'y': 0.95, 'x': 0.5, 'xanchor': 'center', 'yanchor': 'top'},
+        margin=dict(t=150),
+        xaxis_title='Tempo',
+        yaxis_title='Evolução do Valor Base (R$ 10.000)',
+        template='plotly_dark',
+        hovermode="x unified",
+        updatemenus=[
+            # DROPDOWN 1: ANOS COM ATUALIZAÇÃO DE MÉTRICAS (METHOD='UPDATE')
+            dict(
+                buttons=list([
+                    dict(label="🗓️ Todos os Anos", method="update", args=create_button_args("🗓️ Todos os Anos", None, None, [])),
+                    dict(label="📅 Apenas 2023", method="update", args=create_button_args("📅 Apenas 2023", "2023-01-01", "2023-12-31", [])),
+                    dict(label="📅 Apenas 2024", method="update", args=create_button_args("📅 Apenas 2024", "2024-01-01", "2024-12-31", [])),
+                    dict(label="📅 Apenas 2025", method="update", args=create_button_args("📅 Apenas 2025", "2025-01-01", "2025-12-31", [])),
+                    dict(label="📊 Múltiplos: 23 e 24", method="update", args=create_button_args("📊 Múltiplos: 23 e 24", "2023-01-01", "2024-12-31", [])),
+                    dict(label="📊 Múltiplos: 24 e 25", method="update", args=create_button_args("📊 Múltiplos: 24 e 25", "2024-01-01", "2025-12-31", [])),
+                    dict(label="📊 Múltiplos: 23 e 25", method="update", args=create_button_args("📊 Múltiplos: 23 e 25", "2023-01-01", "2025-12-31", [{"bounds": ["2024-01-01", "2025-01-01"]}]))
+                ]),
+                direction="down", showactive=True, x=0.0, y=1.25, xanchor="left", yanchor="top", bgcolor="#1f77b4", font=dict(color="white")
+            ),
+            # DROPDOWN 2: SEMESTRES
+            dict(
+                buttons=list([
+                    dict(label="🔎 Período Completo", method="update", args=create_button_args("🔎 Período Completo", None, None, [])),
+                    dict(label="1º Semestre 2023", method="update", args=create_button_args("1º Semestre 2023", "2023-01-01", "2023-06-30", [])),
+                    dict(label="2º Semestre 2023", method="update", args=create_button_args("2º Semestre 2023", "2023-07-01", "2023-12-31", [])),
+                    dict(label="1º Semestre 2024", method="update", args=create_button_args("1º Semestre 2024", "2024-01-01", "2024-06-30", [])),
+                    dict(label="2º Semestre 2024", method="update", args=create_button_args("2º Semestre 2024", "2024-07-01", "2024-12-31", [])),
+                    dict(label="1º Semestre 2025", method="update", args=create_button_args("1º Semestre 2025", "2025-01-01", "2025-06-30", [])),
+                    dict(label="2º Semestre 2025", method="update", args=create_button_args("2º Semestre 2025", "2025-07-01", "2025-12-31", [])),
+                ]),
+                direction="down", showactive=True, x=0.28, y=1.25, xanchor="left", yanchor="top", bgcolor="#ff7f0e", font=dict(color="white")
+            )
+        ]
+    )
+
+    fig.show()
